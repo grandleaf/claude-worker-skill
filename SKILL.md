@@ -222,7 +222,9 @@ puts a task on another model; such a task gets its own fresh agent on that model
 ## 3. The status table (`wts`)
 
 **Fast path (the user, 2026-10-17: "can we make the \"wts\" table display faster? now it takes a while and burn quite
-some tokens"):** run `Q wts` and paste its output as it is: the window line, the HP table, the LP table, END. Do not
+some tokens"):** run `Q wts` and paste its output as it is: the window line, each table that lists something, END.
+A table with nothing in it is left out, heading and all (the user, 2026-11-28: "if a table is empty, no need to show
+it"); with every one empty, one line says so. `Q wts mp` shows a table by name even when empty. Do not
 rewrite it. It reads short titles from `.autopilot/worker/titles.json` (give one when filing: `Q add … --title "a few
 words"`, or `Q title N --text …`), cuts each State to its head, and marks done rows "to review" until you have
 reviewed them (`Q reviewed N …`, or a "Lead review" addendum; a reviewed done row shows no mark). Add a line under it only if something needs saying.

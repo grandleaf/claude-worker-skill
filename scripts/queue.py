@@ -56,7 +56,8 @@ Commands (run from the project root, or pass --root; with neither, the nearest q
   queue.py limit reset [hp|mp|lp ...]                     back to the defaults in config.json
   queue.py mp running | desk | paused                     write the MP group's mode
   queue.py lp running | desk | paused                     write the LP group's mode
-  queue.py wts [--all]                                    the window line, then the HP, MP, LP and AG tables
+  queue.py wts [--all]                                    the window line, then the HP, MP, LP and AG tables (an empty
+                                                          one is left out)
   queue.py wts hx [--all]                                 the closed tasks (HX, history; `wts history` too) (accepted or n/a), newest first: the last
                                                           20, or every one
   queue.py order                                          the pending run order, one line each
@@ -815,7 +816,7 @@ def main():
     mp = sub.add_parser("mp"); mp.add_argument("mode", choices=list(LP_MODES))
     t = sub.add_parser("wts"); t.add_argument("--all", action="store_true")
     t.add_argument("only", nargs="*", type=str.upper, choices=list(PRIS) + ["HX", "HISTORY"],
-                   help="show only these tables (wts hp, wts mp lp); hx (or history): the closed tasks, newest first")
+                   help="show only these tables (wts hp, wts mp lp), even when empty; hx (or history): the closed tasks, newest first")
     t.add_argument("--term", action="store_true", help="aligned plain text for a terminal (the `wts` shell command)")
     sub.add_parser("order")
     sub.add_parser("window")
@@ -998,16 +999,25 @@ def main():
             return
         print((q.window() + awake_text()).lstrip(" ·") or "No shared window")
         print()
-        for k, pri in enumerate(p for p in PRIS if p in only):
-            if k:
+        shown = 0
+        for pri in (p for p in PRIS if p in only):
+            body = [r for r in rows if r["pri"] == pri and r["n"] not in pinned]
+            # a table with nothing to list is left out, heading and all (the user, 2026-11-28: "for the WTS command, if a
+            # table is empty, no need to show it"); one asked for by name (`wts mp`) still shows, as "(nothing open)"
+            if not args.only and not table_rows(q, body, args.all):
+                continue
+            if shown:
                 print()
+            shown += 1
             n, src = q.limit(pri, sid)
             cap = f" · max {'none' if n is None else n} ({src if sid else 'default; no session'})" if pri in LIMITED else ""   # per session (2026-11-07)
             others = q.others_running(sid) if pri == "HP" and sid else []
             print(f"{b}{pri}{b} · " + (f"the worker: {hp_line(q)}" if pri == "HP" else ag_line(q) if pri == "AG" else LP_MODES[q.group_mode(pri)]) + cap
                   + (f" · other sessions run {', '.join(others)}" if others else ""))
             print()
-            table(q, [r for r in rows if r["pri"] == pri and r["n"] not in pinned], args.all, args.term)
+            table(q, body, args.all, args.term)
+        if not shown and not args.only:
+            print("Nothing open: " + ", ".join(PRIS[:-1]) + f" and {PRIS[-1]} are empty.")
         if "HX" in only:
             print()
             print_history(q, args.all, args.term)

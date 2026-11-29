@@ -9,7 +9,7 @@ reviews what comes back, and shows you the result. You keep working with the lea
   its agent). One numbering for all; a task keeps its number when it moves.
 - **Your words drive it:** `worker: <task>`, `push <task>`, `push override <task>`, `pause the worker`, `resume`,
   `accept N`, `reopen N`, `LP <task>`, `AG <task>`, `pause LP`, `LP desk-only`, `show me N`, `wts` for the status
-  table and `wts hx` for the history (the closed tasks, newest first).
+  tables (an empty one is left out) and `wts hx` for the history (the closed tasks, newest first).
 - **One shared window:** builds, captures and app runs take a lock, so the agents and your own showings never collide.
   The lock is held only while the app is open, so a showing gets in between a worker's runs.
 - **A fresh agent per task**, so contexts stay small; the task's notes file is the hand-off for a redo.
