@@ -40,6 +40,14 @@ Then, in a project, ask Claude Code to "set up a background worker". The lead fo
 {"statusLine": {"type": "command", "command": "~/.claude/skills/worker/scripts/statusline.sh", "padding": 0}}
 ```
 
+It also offers to keep the agents' prompt cache for an hour, as Claude Code already does for the main conversation on
+a subscription (agents get 5 minutes otherwise, so a worker woken by a build that took longer sends its whole context
+again):
+
+```json
+{"subagentPromptCacheTtl": "1h"}
+```
+
 ## Files
 
 | File | What |

@@ -54,8 +54,18 @@ If `<root>/.autopilot/worker/queue.md` does not exist:
    `{"statusLine": {"type": "command", "command": "~/.claude/skills/worker/scripts/statusline.sh", "padding": 0}}`.
    (If one already exists, offer to point it at this script.) Test it:
    `echo '{"workspace":{"current_dir":"<root>"}}' | ~/.claude/skills/worker/scripts/statusline.sh`.
-4. Save the user's standing rules for this way of working in memory if the project uses memory (one line each).
-5. Add `.autopilot/` to `.gitignore` if the user does not want it tracked.
+4. The agents' prompt cache: if `~/.claude/settings.json` has no `subagentPromptCacheTtl`, ask the user, then set
+   `"subagentPromptCacheTtl": "1h"`. Claude Code keeps the main conversation's cache for an hour on a subscription,
+   but an agent's for 5 minutes unless this is set. A worker that starts a build in the background and ends its turn
+   is woken by the job's notice; when that comes more than 5 minutes later, the worker sends its whole context again
+   at the cache-write price (the user, 2026-12-04: a week of transcripts had 287 such rebuilds, about 200k tokens each
+   and 12% of all agent spend; nearly all were waits on the agent's own job, few on a message). With `1h`, cache
+   writes cost more (2x the input price instead of 1.25x), but a wait under an hour costs no rebuild: about 5% less
+   in all, by that week's requests. Keeping the cache warm by checking in every 4 minutes saves about as much, but
+   only if every agent keeps to it, and it slows messages to them; the setting needs neither. Claude Code drops to 5
+   minutes again while a subscription draws on extra usage. A session started after the change uses it.
+5. Save the user's standing rules for this way of working in memory if the project uses memory (one line each).
+6. Add `.autopilot/` to `.gitignore` if the user does not want it tracked.
 
 **Start the worker** with the Agent tool: `run_in_background`, `name: "hp<N>"` (e.g. `hp154`), `description: "HP <N>:
 <a few words of its title>"`, `model` = the worker's model (default `opus`), prompt: "You are the background worker.
