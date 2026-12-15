@@ -658,9 +658,10 @@ def ag_line(q):
     return "⏩ running" if any(r["pri"] == "AG" and q.kind(r) == "active" for r in q.rows()) else "💤 idle"
 
 
-def short_status(q, r):
+def short_status(q, r, ons=None):
     """The State cell cut to its head (before the first ": "), with the lead's review and what waits on it."""
     k = q.kind(r)
+    w = waits_on(r, open_numbers(q) if ons is None else ons) if k == "queued" and not is_redo(r) else []
     st = re.sub(r"\*\*|`", "", r["state"]).strip().lstrip("⏩⏳✋✅⛔❓ ")
     st = re.sub(r"\((pushed|push override)[^)]*\)", lambda m: "(" + m.group(1) + ")", st)   # "(pushed: next)" -> "(pushed)": the colon inside is not the head's end
     head = re.split(r":\s", st, maxsplit=1)[0].strip()
@@ -684,6 +685,8 @@ def short_status(q, r):
                 extra.append("to review")
     if "waiting for the window" in st and k != "done" and "waiting for the window" not in head:
         extra.append("waits for the window")
+    if w:   # "queued: after 542 is done" reads as the waiting row it is: shown_kind
+        sign, head = SIGN["parked"], "waiting for " + ", ".join(map(str, w))
     return f"{sign} {head}" + (f" · {', '.join(extra)}" if extra else "")
 
 
@@ -701,12 +704,75 @@ def is_redo(r):
     return Queue.head(r)[0] and Queue.kind(r) not in ("done", "closed")
 
 
+# A row that waits for another task: "hold: waits for 507", "waiting for 227, 228", "queued: after 542 is done",
+# "waiting for 227: <where it is>". The tasks are read from the State's head (before its first ": ") or, when the head
+# names none, from the first clause after it (up to . ; or "("), so a task named later in a reason does not count; only
+# tasks still in the tables (not accepted or closed) count. A number is not a task when it is a date, a time, a version
+# or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds")
+_DEP_N = (r"\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b"
+          r"|[hms]\b))")
+RE_DEP = re.compile(r"\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+"
+                    rf"((?:(?:tasks?|[HML]P|#)\s*)?{_DEP_N}"
+                    rf"(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|[HML]P|#)\s*)?{_DEP_N})*)", re.I)
+
+
+def open_numbers(q):
+    return {r["n"] for r in q.rows() if q.kind(r) != "closed"}
+
+
+def waits_on(r, open_ns):
+    # the head ("waiting for 227", "waiting for 232 22:25") first, then the first clause after it ("hold: waits for 507");
+    # split at ": " as short_status does, so a time's colon is not the head's end
+    for part in re.split(r":\s", re.sub(r"\*\*|`", "", r["state"]), maxsplit=1):
+        m = RE_DEP.search(re.split(r"[.;(]", part)[0])
+        if m:
+            return [n for n in dict.fromkeys(int(x) for x in re.findall(r"\d{1,4}", m.group(1)))
+                    if n != r["n"] and n in open_ns]
+    return []
+
+
+def is_waiting(q, r, open_ns):
+    """A row that holds no slot (the user, 2026-12-14: "if a task is waiting, it should free the slot, and let other
+    non-blocked task to run"): on hold, or waiting for another task still in the tables. A task waiting for the window
+    or a build is still at work and keeps its slot."""
+    k = q.kind(r)
+    if is_redo(r) or k not in ("parked", "queued"):
+        return False
+    if waits_on(r, open_ns):
+        return True
+    return k == "parked" and bool(re.match(r"(?:on )?hold|parked", Queue.head(r)[1]))
+
+
+def shown_kind(q, r, ons=None):
+    """The kind a row is shown as. A queued row waiting for another task still in the tables ("queued: after 542 is
+    done") shows as a waiting one, ✋ "waiting for 542", so the waiting rows read as one block (the user, 2026-12-14: "a
+    waiting group include all the waiting items, the followed by queued items, then completed items. don't interleave
+    them"). Queue.kind still says queued: the State is the agent's words, unchanged."""
+    k = q.kind(r)
+    if k == "queued" and not is_redo(r) and waits_on(r, open_numbers(q) if ons is None else ons):
+        return "parked"
+    return k
+
+
+def row_rank(q, r, open_ns):
+    # the table's order (the user, 2026-12-14: "we need group all the waiting entries together (displayed contiguous
+    # before queued/finished)"): redo rows, then the ones at work (running, paused, asking), then every waiting row
+    # (on hold, waiting for a task, the window or a build), then the queued rows, each part in the file's order
+    k = q.kind(r)
+    if is_redo(r):
+        return 0
+    if k == "parked" or is_waiting(q, r, open_ns):
+        return 2
+    return 3 if k == "queued" else 1
+
+
 def table_rows(q, rows, show_all):
     open_ = [r for r in rows if q.kind(r) in ("asks", "active", "paused", "parked", "queued", "other")]  # "other": a state in words of its own; never hide it
-    open_.sort(key=lambda r: not is_redo(r))  # stable: redo rows first, the rest keep their order
+    ons = open_numbers(q)
+    open_.sort(key=lambda r: row_rank(q, r, ons))  # stable: each part keeps the file's order
     done = [r for r in rows if q.kind(r) == "done"]
     closed = [r for r in rows if q.kind(r) == "closed"] if show_all else []
-    return [(str(r["n"]), title_of(q, r), runs_on(q, r), short_status(q, r), r["acc"] if r["acc"] not in ("", "-") else "—")
+    return [(str(r["n"]), title_of(q, r), runs_on(q, r), short_status(q, r, ons), r["acc"] if r["acc"] not in ("", "-") else "—")
             for r in open_ + done + closed]
 
 
@@ -1036,12 +1102,16 @@ def main():
 
 def print_order(q):
     pinned = q.pinned()
-    print("run order:")
+    ons = open_numbers(q)
+    print("run order (a waiting row holds no slot: the next to start is the first queued row):")
     for pri in PRIS:
-        for r in sorted(q.rows(), key=lambda r: not is_redo(r)):  # redo rows run first
+        for r in sorted(q.rows(), key=lambda r: row_rank(q, r, ons)):
             k = "redo" if is_redo(r) else q.kind(r)
             if r["pri"] == pri and r["n"] not in pinned and k in ("redo", "active", "paused", "parked", "queued"):
-                print(f"  {pri} {r['n']:>4}  {SIGN.get(k, '·')} {k:<7} {re.sub(r'[*`]', '', r['task'])[:70]}")
+                w = waits_on(r, ons) if k in ("parked", "queued") else []
+                k = "waiting" if is_waiting(q, r, ons) else k
+                on = f"→ {', '.join(map(str, w))} " if w else ""
+                print(f"  {pri} {r['n']:>4}  {SIGN.get(q.kind(r) if k == 'waiting' else k, '·')} {k:<7} {on}{re.sub(r'[*`]', '', r['task'])[:70]}")
     for r in q.rows():
         if r["n"] in pinned:
             print(f"     {r['n']:>4}  · {re.sub(r'[*`]', '', r['task'])[:70]}")

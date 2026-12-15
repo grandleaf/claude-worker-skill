@@ -86,9 +86,19 @@ with (HP 1, MP and LP no limit when absent): never edit them for a user's "set t
 `CLAUDE_CODE_SESSION_ID`, set by Claude Code for every command; `wts` shows each limit in its table's heading.
 Whenever fewer HP workers run than this session's HP limit, start the next queued HP task in its own `hp<N>` worker.
 **Strict top N (the user, 2026-10-29: "Just do top N, so I can easily tracking them"):** the open HP tasks run in
-table order, the top N rows (N = this session's HP limit); never skip a row because it is blocked (a build, the licence) or shares a
-file with a running task. A blocked task keeps its slot, does what it can and waits ("waiting for a build: …"); two
-tasks on one file are each told the other's entries. A slot frees only when a task is done. Record this session's running tasks: `queue.py worker running 128 171`
+table order, the top N rows that are not waiting (N = this session's HP limit). **A waiting row holds no slot** (the
+user, 2026-12-14: "if a task is waiting, it should free the slot, and let other non-blocked task to run"): a row on
+hold (`hold: …`, `on hold`, `parked`) or waiting for another task still in the tables (`hold: waits for 507`,
+`waiting for 227, 228`, `queued: after 542 is done`) is skipped, and the next row that waits on nothing starts.
+`Q order` marks them `waiting → N`; `wts` lists them as one block, after the running rows and before the queued ones,
+never mixed in with them (a `queued: after N` row shows there as ✋ `waiting for N`, the user, 2026-12-14: "don't
+interleave them"). A
+running task that comes to wait on another task frees its slot too: stop its agent at a clean point, write
+`waiting for N: <where it is>` and start the next row. When what it waits for is done (or accepted, if it says so),
+set its State back to `queued: …`; it takes the next free slot, before the queued rows below it. Otherwise never skip
+a row because it is blocked (a build, the window, the licence) or shares a file with a running task: such a task keeps
+its slot, does what it can and waits ("waiting for a build: …"); two tasks on one file are each told the other's
+entries. Otherwise a slot frees only when a task is done. Record this session's running tasks: `queue.py worker running 128 171`
 (it writes this session's own state; the shared `state` file and the status line show the union of all live
 sessions). It also moves the running rows to the top of their table, in the order given, so the table always reads in
 run order: a task started out of order (the user's word: "unpause 326") goes right after the ones already running
@@ -270,7 +280,7 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
 | `needs the user` | ❓ | first among open rows |
 | `in progress` / `in hand` | ⏩ | open |
 | `paused` | ✋ | open |
-| `parked` / `waiting` / `hold` / `on hold` | ✋ | open |
+| `parked` / `waiting` / `hold` / `on hold` | ✋ | open: listed together after the running rows, before the queued ones |
 | `queued` | ⏳ | open |
 | anything else (an agent's own words) | ⏳ | open: **never hidden** (until 2026-10-18 such a row vanished) |
 | `done`, not yet reviewed by the lead | 🔍 (`to review <time>`) | after the open rows |
