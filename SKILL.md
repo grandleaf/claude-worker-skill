@@ -258,17 +258,17 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
 
 | # | Task | Runs on | Status | Accepted |
 |---|---|---|---|---|
-| 86 | Islet turtle swims in and fades out smoothly | Worker (Opus 5.5) | ⏩ in progress 09:36 | — |
-| 87 | Seal moves earlier, seen entering the water | Worker (Opus 5.5) | ⏳ queued | — |
-| 83 | Dolphins move to d1875, left side | Worker (Opus 5.5) | ✅ done 00:18 | — |
+| 86 | Islet turtle swims in and fades out smoothly | Worker (Opus 5.6) | ⏩ in progress 09:36 | — |
+| 87 | Seal moves earlier, seen entering the water | Worker (Opus 5.6) | ⏳ queued | — |
+| 83 | Dolphins move to d1875, left side | Worker (Opus 5.6) | ✅ done 00:18 | — |
 
 **LP** · 📝 desk-only
 
 | # | Task | Runs on | Status | Accepted |
 |---|---|---|---|---|
-| 74 | Stage 5 (Red Canyon) rebuild | Opus 5.5 | ✋ waiting for the window | — |
-| 77 | Stage 6 (Oil Fields) rebuild | Opus 5.5 | ⏩ in progress · waits for the window | — |
-| 52 | Stage 4 (Dune Road) rebuild | Fable 5.1 | ✅ done 07:37 | — |
+| 74 | Stage 5 (Red Canyon) rebuild | Opus 5.6 | ✋ waiting for the window | — |
+| 77 | Stage 6 (Oil Fields) rebuild | Opus 5.6 | ⏩ in progress · waits for the window | — |
+| 52 | Stage 4 (Dune Road) rebuild | Fable 5.2 | ✅ done 07:37 | — |
 
 999 END: when all three tables are empty, "queue empty", then the lead runs `Q awake off` (macOS only).
 ```
@@ -290,7 +290,7 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
 - The cell shows the State's head (before the first ": "), plus "· to review" (a done row not yet reviewed; a reviewed one shows nothing), "· small fix owed"
   (the State says "fix owed") and "· waits for the window" (it says so). "HOLD" reads as "on hold".
 - **Runs on** is the last "on the <Model> model" in the row's text, so an addendum that moves a task to another model
-  ("From now on it runs on the Opus 5.5 model") changes the column; with none, the worker's model.
+  ("From now on it runs on the Opus 5.6 model") changes the column; with none, the worker's model.
 - **The HP heading** shows the state file: ⏩ running N, ✋ PAUSED, ■ stopped while HP rows are still open, and
   **💤 idle** when no HP row is open (the user, 2026-10-18: "while HP has nothing to do, status line … should be
   IDLE, not STOPPED"). The status line uses the same words.
