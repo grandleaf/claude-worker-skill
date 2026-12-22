@@ -28,7 +28,8 @@ severity, is_active) with the time they were fetched:
 A fetch that fails writes its reason to plan-usage.err (its time counts as an attempt) and keeps the last good rows.
 
 How often: at most once a minute while the all-models weekly figure the status line sees moves (`--week`, compared
-with `week_seen`, the figure at the last fetch), else every 10 minutes while any session draws its status line. One
+with `week_seen`, the figure at the last fetch) or while a limit is at 90% or more, else every 2 minutes, while any
+session draws its status line (every 10 until 2026-12-21; a fetch takes under a second and no tokens). One
 fetch at a time across sessions (a lock file), and each runs in its own process session, so a status line that Claude
 Code cancels does not take it down.
 """
@@ -46,7 +47,9 @@ DIR = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.ca
 PATH = os.path.join(DIR, "plan-usage.json")
 ERR = os.path.join(DIR, "plan-usage.err")
 LOCK = os.path.join(DIR, "plan-usage.lock")
-QUIET, MOVING = 600, 60          # seconds between fetches: the week figure still, and moving
+QUIET, MOVING = 120, 60          # seconds between fetches: the week figure still, and moving
+NEAR, NEAR_AT = 60, 90           # and when a limit is at 90% or more, where one point matters (the user, 2026-12-21:
+#                                  "it is 99% weekly, but the ui shows 98%": the last fetch was minutes old)
 TIMEOUT = 40                     # a fetch that has not answered by then is given up (and killed)
 ROW_KEYS = ("kind", "group", "percent", "resets_at", "scope", "severity", "is_active")
 # a Claude session's own identity, which the headless one must not take for its own
@@ -70,13 +73,15 @@ def _mtime(p):
 
 
 def due(week=None, snap=None, now=None):
-    """Is a fetch due? The last attempt (a good fetch or a failed one) against QUIET, or MOVING when `week` differs
-    from the figure the last good fetch was asked with."""
+    """Is a fetch due? The last attempt (a good fetch or a failed one) against QUIET, NEAR when a limit was at NEAR_AT
+    or more, or MOVING when `week` differs from the figure the last good fetch was asked with."""
     snap = load() if snap is None else snap
     now = time.time() if now is None else now
     last = max(snap.get("fetched_at") or 0, _mtime(ERR))
     moved = week is not None and snap.get("week_seen") is not None and week != snap.get("week_seen")
-    return now - last >= (MOVING if moved else QUIET)
+    near = any(isinstance(r, dict) and isinstance(r.get("percent"), (int, float)) and NEAR_AT <= r["percent"] < 100
+               for r in snap.get("limits") or [])
+    return now - last >= (MOVING if moved else NEAR if near else QUIET)
 
 
 def when(v):
