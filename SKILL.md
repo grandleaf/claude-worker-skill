@@ -30,6 +30,13 @@ Files (per project; `<root>` is the project root):
 | `~/.claude/skills/worker/scripts/plan_usage.py` | The plan's per-model weekly limits ("Fable 40%" on the status line, a bar in ccprobe): the status line runs it; `show` prints the saved rows |
 | `~/.claude/skills/worker/scripts/statusline.sh` | The status line |
 
+**Pause at** (only if the `pause-at` skill is installed): before you start or resume any task or agent, run `python3
+~/.claude/skills/pause-at/scripts/pause_at.py check`. Exit 3: the user's weekly-use number is near or reached, in every
+session; start nothing and follow the `pause-at` skill.
+
+**Away mode:** if `<root>/.autopilot/worker/away.json` exists, the user has turned away on: follow the `away` skill (you
+decide, log it, and don't wait for the user).
+
 Run the tool as `Q() { python3 ~/.claude/skills/worker/scripts/queue.py --root <root> "$@"; }`.
 
 **`<root>` is this session's own project**: the nearest folder at or above the one this Claude session runs in that
@@ -294,6 +301,16 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
 - **The HP heading** shows the state file: ⏩ running N, ✋ PAUSED, ■ stopped while HP rows are still open, and
   **💤 idle** when no HP row is open (the user, 2026-10-18: "while HP has nothing to do, status line … should be
   IDLE, not STOPPED"). The status line uses the same words.
+- **A waiting row has one format** (the user, 2026-12-21: "use a common format, so the ccprobe can display it correctly to
+  show what is waiting for what"): `waiting for <numbers>: <why, in plain words>`, e.g. `waiting for 602, 615: Stage 8's
+  design accepted, Stage 7 finished`. The numbers come first, before the colon; everything else goes after it. `wts`,
+  `Q order` and ccprobe show `→ 602, 615` from the numbers, and ccprobe's tip shows the why.
+  - A number stays shown until its row is **accepted**. If `done` is enough to start, say so in the why and start it.
+  - Never wait for something in words alone ("when Stage 7 is finished", "after D's summary"). If it has no row, file one
+    (a stage's last unit, a decision) and wait for its number. "The user has seen X" is X's row being accepted.
+  - Only the window, a build, a message, the lead, the user or a usage reset may be named without a number
+    (`waiting for the window: …`).
+  - `Q state` warns when a waiting row names no task, names one that is missing or already accepted, or waits in a ring.
 - Tell every agent to begin its State with one of those words (`in progress 09:20: U1 built, waiting for the lead`),
   and fix a row whose State has gone stale (`Q state N --text "in progress …"`).
 

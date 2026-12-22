@@ -6,9 +6,11 @@
 #   (none with "lock": "" in config.json: a project with no shared window)
 #   🔨 build: <who> since <time>  (only with "build_lock" in config.json: a build beside the app holds that lock)
 #   HP ⏩ N (building/capturing) | HP ✋ PAUSED at N | HP ■ stopped | HP idle   (the background worker, short tasks)
-#   LP ⏩ 52 74 | LP 📝 desk 52 | LP ✋ PAUSED 52 74 | LP none                          (long tasks; 📝 desk = kept off the window)
+#   LP ⏩ 52 74 | LP 📝 desk 52 | LP ✋ PAUSED 52 74 | nothing without open tasks  (long tasks; 📝 desk = kept off the window)
 #   MP ⏩ 110 (shown before LP, only while MP has open tasks; the same signs as LP)
 #   ctx 41% · week 24% · fable 40%   (context use; the plan's weekly limit; each model's own week, from plan_usage.py)
+#   One line: ... HP, MP and LP, then the windows as the very last item. When that is wider than the terminal,
+#   HP, MP and LP go to a second line and the windows close the first (2026-12-21)
 #   A part with something running (HP: 49; MP or LP running with a task in progress) is drawn in bright white
 #   (queue.py statusline adds the codes; the user, 2026-11-07)
 # The lock: a directory taken by the lead (an optional `who` file inside names it), or a file written by the worker
@@ -16,6 +18,7 @@
 # the LP group's mode: <cwd>/.autopilot/worker/lp_mode ("running" / "desk" / "paused").
 SL_INPUT=$(cat); export SL_INPUT
 SL_DIR=$(cd "$(dirname "$0")" && pwd); export SL_DIR
+tasks=""
 eval "$(python3 - <<'EOF' 2>/dev/null
 import json, os, shlex
 try:
@@ -216,7 +219,20 @@ held() {
   elif [ "$s" -lt 3600 ]; then echo "$(( s / 60 ))m"
   else printf '%dh%02dm\n' $(( s / 3600 )) $(( s % 3600 / 60 )); fi
 }
-parts=("${MODEL:-Claude}")
+parts=("${MODEL:-Claude}"); wins=()
+# The order (the user, 2026-12-21: "pause at 99% should [be] after week 97%"): this session (model, ctx), the plan's use
+# (week, its pause number, fable), then how the work runs (away, keep-awake), the tasks, and the windows last.
+[ -n "$PCT" ] && parts+=("ctx ${PCT}%")
+[ -n "$WK" ] && parts+=("week ${WK}%")
+# Pause at a weekly figure (the pause-at skill; the user, 2026-12-21): one state for every session on this Mac
+if [ -f "$HOME/.claude/skills/pause-at/state.json" ]; then
+  pa=$(python3 "$HOME/.claude/skills/pause-at/scripts/pause_at.py" line 2>/dev/null); [ -n "$pa" ] && parts+=("$pa")
+fi
+[ -n "$FAB" ] && parts+=("$FAB")
+# Away mode (the away skill; the user, 2026-12-21): "🌙 AWAY since 21:05 · 2 for you", nothing when it is off
+if [ -f "$CWD/.autopilot/worker/away.json" ]; then
+  aw=$(python3 "$HOME/.claude/skills/away/scripts/away.py" --root "$CWD" line 2>/dev/null); [ -n "$aw" ] && parts+=("$aw")
+fi
 if [ -d "$CWD/.autopilot/worker" ]; then
   # LOCK_REL: one lock, or several window slots separated by spaces (config "locks"). The user, 2026-10-29: "dont do
   # combine status for the windows in the status bar. allocate two permanent slots for them": one part per slot, always
@@ -238,12 +254,13 @@ if [ -d "$CWD/.autopilot/worker" ]; then
     # for shows (a file <lock>.reserved) shows 🔒: "🔒 win1 reserved", "🔴 win1🔒: lead show since 23:30 (2m)".
     if [ "$nslots" -le 1 ]; then name="window"; else name="win$(( nl - 1 ))"; fi
     rs=""; [ -f "$lock.reserved" ] && rs="🔒"
-    if [ -n "$one" ]; then parts+=("🔴 $name$rs: $one")
-    elif [ -n "$rs" ]; then parts+=("🔒 $name reserved")
-    else parts+=("🟢 $name free"); fi
+    if [ -n "$one" ]; then w="🔴 $name$rs: $one"
+    elif [ -n "$rs" ]; then w="🔒 $name reserved"
+    else w="🟢 $name free"; fi
+    wins+=("$w")   # drawn at the end, see below
   done
   # A pending "reserve whichever frees first" (<locks' folder>/winres.any, e.g. a tools/winres.sh reserve any)
-  set -- ${LOCK_REL:-.autopilot/run.lock}; [ -f "$CWD/$(dirname "$1")/winres.any" ] && parts+=("🔒 next free win → reserved")
+  set -- ${LOCK_REL:-.autopilot/run.lock}; [ -f "$CWD/$(dirname "$1")/winres.any" ] && wins+=("🔒 next free win → reserved")
   fi
   # A build beside the app (config "build_lock") holds its own lock, not the window: "🔨 build: hp182 since 21:40"
   if [ -n "$BUILD_LOCK_REL" ] && [ -d "$CWD/$BUILD_LOCK_REL" ]; then
@@ -255,8 +272,8 @@ if [ -d "$CWD/.autopilot/worker" ]; then
   # The HP worker and the LP group, from the queue tool (one parser for the queue): "HP ⏩ 76 (capturing)", "LP 📝 desk 52 74✋"
   hplp=$(python3 "$(dirname "$0")/queue.py" --root "$CWD" statusline 2>/dev/null)
   if [ -n "$hplp" ]; then
-    parts+=("${hplp%%$'\t'*}")
-    parts+=("${hplp#*$'\t'}")
+    tasks="${hplp%%$'\t'*}"; rest="${hplp#*$'\t'}"   # drawn last, see the end
+    [ -n "$rest" ] && tasks="$tasks · $rest"
   fi
 fi
 # Keep-awake: since 2026-11-08 each Claude session holds its own (`queue.py awake on|off`, awake.py: a
@@ -276,8 +293,20 @@ if command -v caffeinate >/dev/null 2>&1; then
     if [ "$others" = 1 ]; then parts+=("☕ off · on in 1 other session"); else parts+=("☕ off · on in $others other sessions"); fi
   else parts+=("☕ off"); fi
 fi
-[ -n "$PCT" ] && parts+=("ctx ${PCT}%")
-[ -n "$WK" ] && parts+=("week ${WK}%")
-[ -n "$FAB" ] && parts+=("$FAB")
 out=""; for p in "${parts[@]}"; do out="${out:+$out · }$p"; done
+# The windows are always the last item of their line, so their changing text moves nothing else (the user, 2026-12-21:
+# "I think the resource (Window) should be the last item").
+win=""; for w in "${wins[@]}"; do win="$win · $w"; done
+# The HP/MP/LP part comes last, on a second line of its own when one line would not fit (the user, 2026-12-21: "put the
+# HP/MP/LP as a second line if it get overflowed (keep one line if not overflow, and keep the *P as the last section)").
+# Claude Code passes the terminal's width in COLUMNS; 4 columns are kept free for its own margins. Emoji are 2 wide,
+# color codes 0. No COLUMNS (run by hand): one line.
+if [ -n "$tasks" ]; then
+  sep=$(python3 -c '
+import re, sys, unicodedata
+t = re.sub(r"\x1b\[[0-9;]*m", "", sys.argv[1])
+w = sum(0 if unicodedata.combining(c) or c in "\ufe0f\u200d" else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in t)
+print("two" if w > int(sys.argv[2]) - 4 else "one")' "$out · $tasks$win" "${COLUMNS:-9999}" 2>/dev/null)
+  if [ "$sep" = two ]; then out="$out$win"$'\n'"$tasks"; else out="$out · $tasks$win"; fi
+else out="$out$win"; fi
 printf '%s' "$out"

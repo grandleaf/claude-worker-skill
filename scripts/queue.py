@@ -711,9 +711,14 @@ def is_redo(r):
 # or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds")
 _DEP_N = (r"\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b"
           r"|[hms]\b))")
-RE_DEP = re.compile(r"\b(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+"
-                    rf"((?:(?:tasks?|[HML]P|#)\s*)?{_DEP_N}"
-                    rf"(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|[HML]P|#)\s*)?{_DEP_N})*)", re.I)
+RE_DEP = re.compile(r"\b(?:after|when|once|waits? for|waiting for|waiting on|until|blocked by|behind)\s+"
+                    rf"((?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N}"
+                    rf"(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N})*)", re.I)
+
+
+# a task named with its number in brackets: "when L (601) is done", "after stage L (601)" reads as the number alone
+RE_NAMED = re.compile(r"(?:(?!(?:after|when|once|for|on|until|by|behind|and|or)\b)\b[A-Za-z][\w'-]*\s+){1,3}"
+                      r"\((?:(?:task|row)\s+|#)?(\d{1,4})\)", re.I)
 
 
 def open_numbers(q):
@@ -724,11 +729,55 @@ def waits_on(r, open_ns):
     # the head ("waiting for 227", "waiting for 232 22:25") first, then the first clause after it ("hold: waits for 507");
     # split at ": " as short_status does, so a time's colon is not the head's end
     for part in re.split(r":\s", re.sub(r"\*\*|`", "", r["state"]), maxsplit=1):
-        m = RE_DEP.search(re.split(r"[.;(]", part)[0])
+        m = RE_DEP.search(re.split(r"[.;(]", RE_NAMED.sub(r"\1", part))[0])
         if m:
             return [n for n in dict.fromkeys(int(x) for x in re.findall(r"\d{1,4}", m.group(1)))
                     if n != r["n"] and n in open_ns]
     return []
+
+
+class _Any:
+    """Every number: waits_on(r, ANY) gives the tasks a State names, in the tables or not."""
+    def __contains__(self, n):
+        return True
+
+
+ANY = _Any()
+# what a row may wait for that has no row of its own
+RE_NO_ROW = re.compile(r"\b(?:window|slot|build|capture|job|message|lead|user|advisor|reset|usage|limit)\b", re.I)
+
+
+def wait_warnings(q, n):
+    """What is wrong with how task n says what it waits for (the user, 2026-12-21: "use a common format, so the ccprobe
+    can display it correctly to show what is waiting for what"). The format: "waiting for 602, 615: <why>"."""
+    rows = {r["n"]: r for r in q.rows()}
+    r = rows[n]
+    if q.kind(r) not in ("parked", "queued") or is_redo(r):
+        return []
+    named, out = waits_on(r, ANY), []
+    if not named:
+        if q.kind(r) == "parked" and not RE_NO_ROW.search(re.split(r":\s", r["state"], maxsplit=1)[0]):
+            out.append('names no task, so wts and ccprobe cannot show what it waits for; write "waiting for 602, 615: <why>" '
+                       "(something with no row, such as a finished stage: file a row for it)")
+        return out
+    gone = [x for x in named if x not in rows]
+    if gone:
+        out.append("no such task: " + ", ".join(map(str, gone)))
+    closed = [x for x in named if x in rows and q.kind(rows[x]) == "closed"]
+    if closed:
+        out.append("already accepted or closed: " + ", ".join(map(str, closed)))
+    ons, seen, todo = open_numbers(q), set(), [(x, [n, x]) for x in named if x in rows]
+    while todo:   # a ring of tasks that wait for each other never starts
+        x, path = todo.pop()
+        if x == n:
+            out.append("waits for itself: " + " → ".join(map(str, path)))
+            break
+        if x in seen:
+            continue
+        seen.add(x)
+        if q.kind(rows[x]) in ("parked", "queued"):
+            todo += [(y, path + [y]) for y in waits_on(rows[x], ons)]
+    return out
 
 
 def is_waiting(q, r, open_ns):
@@ -931,6 +980,8 @@ def main():
         if Queue.kind({"state": args.text, "acc": ""}) == "other":  # the table cannot sort a State it does not know: say so at once
             print("warning: the State does not start with a known word, so wts shows it as ⏳ and cannot place it; start it with "
                   + ", ".join(f'"{h}"' for h, _ in Queue.HEADS) + ' (optionally after "redo")')
+        for w in wait_warnings(q, args.n):
+            print(f"warning: {args.n} {w}")
     elif args.cmd == "accept":
         for n in args.n:
             q.set_row(q.find(n), acc=f'✔ {today()} {now_hm()} (the user: "{args.words}")')   # the time orders History (2026-11-14)
@@ -1052,9 +1103,9 @@ def main():
             names = "/".join(str(r["n"]) + ("✋" if q.kind(r) == "paused" and mode != "paused" else "") for r in open_)
             txt = f"{pri}: {sign}{names}"
             return hi(txt) if mode == "running" and any(q.kind(r) == "active" for r in open_) else txt
-        # MP and AG show only while they have open tasks; LP always (LP none)
-        mp, lp, ag = group("MP"), group("LP") or "LP none", group("AG")
-        print(f"{hi(hp) if st.startswith('running') else hp}\t{mp + '  ' if mp else ''}{lp}{'  ' + ag if ag else ''}")
+        # MP, LP and AG show only while they have open tasks (the user, 2026-12-21: "when the LP have nothing, no need to show it")
+        rest = "  ".join(g for g in (group("MP"), group("LP"), group("AG")) if g)
+        print(f"{hi(hp) if st.startswith('running') else hp}\t{rest}")
     elif args.cmd == "wts":
         rows = [r for r in q.rows()]
         pinned = q.pinned()

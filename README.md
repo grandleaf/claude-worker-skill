@@ -16,7 +16,8 @@ reviews what comes back, and shows you the result. You keep working with the lea
 - **Limits per Claude session:** `queue.py limit hp 2 mp 1` sets how many agents this session runs at once; the
   running rows move to the top of their table, so the table reads in run order.
 - **A status line** with the window, the workers and the groups' modes, the plan's weekly limits (`week 24% · fable 40%`:
-  the all-models week and each model's own), and `! wts` for the table at no model tokens.
+  the all-models week and each model's own), and `! wts` for the table at no model tokens. When it is wider than the
+  terminal, the tasks go to a second line. It also shows the `away` and `pause-at` skills' state, where those are installed.
 - **A session's queue is its own:** the one at or above the folder the session runs in. `queue.py` refuses another
   project's `--root` (a conversation continued in another folder still remembers its old one); `--other-project`
   only reads another project's table. Two processes on one conversation keep separate limits and HP state.
