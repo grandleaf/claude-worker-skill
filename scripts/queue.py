@@ -76,6 +76,7 @@ Only the State cell is a worker's; everything else in the queue is the lead's.
 """
 import argparse
 import datetime as dt
+import fcntl
 import importlib.util
 import json
 import os
@@ -173,7 +174,38 @@ def today():
     return dt.date.today().isoformat()
 
 
+def write_whole(path, text):
+    """The file changes in one step: a reader never sees it half written (2026-12-22). A link stays a link, and the
+    temporary file sits beside the real one, as a rename works only inside one disk."""
+    path = os.path.realpath(path)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    if os.path.exists(path):
+        shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+
+
+# Commands that change queue.md or titles.json take turns from the read to the end, so two calls at once lose nothing.
+WRITES = ("add", "addendum", "state", "accept", "close", "reopen", "pri", "top", "title", "reviewed", "migrate", "worker")
+
+
 class Queue:
+    turn = None
+
+    @classmethod
+    def take_turn(cls, root):
+        path = os.path.join(root, ".autopilot", "worker", "queue.md")
+        if os.path.exists(path):
+            cls.turn = open(path + ".setstate", "a")   # a project's own script that writes queue.md can lock this file too
+            fcntl.flock(cls.turn, fcntl.LOCK_EX)
+
+    @classmethod
+    def end_turn(cls):
+        if cls.turn:
+            cls.turn.close()
+            cls.turn = None
+
     def __init__(self, root):
         self.root = root
         self.dir = os.path.join(root, ".autopilot", "worker")
@@ -196,22 +228,19 @@ class Queue:
     def mark_reviewed(self, ns):
         self.reviewed.update(ns)
         self.titles["_reviewed"] = sorted(self.reviewed)
-        with open(self.titles_path, "w") as f:
-            json.dump(self.titles, f, indent=1, ensure_ascii=False)
+        write_whole(self.titles_path, json.dumps(self.titles, indent=1, ensure_ascii=False))
 
     def set_owner(self, n, sid):
         """The Claude session that started an AG row's agent (an agent lives in one lead session)."""
         self.titles.setdefault("_session", {})[str(n)] = sid
-        with open(self.titles_path, "w") as f:
-            json.dump(self.titles, f, indent=1, ensure_ascii=False)
+        write_whole(self.titles_path, json.dumps(self.titles, indent=1, ensure_ascii=False))
 
     def owner(self, n):
         return (self.titles.get("_session") or {}).get(str(n), "")
 
     def set_title(self, n, text):
         self.titles[str(n)] = text.strip()
-        with open(self.titles_path, "w") as f:
-            json.dump(self.titles, f, indent=1, ensure_ascii=False)
+        write_whole(self.titles_path, json.dumps(self.titles, indent=1, ensure_ascii=False))
 
     # --- rows -------------------------------------------------------------------------------------------------
     def rows(self):
@@ -246,8 +275,7 @@ class Queue:
         self.lines[r["i"]] = f"| {r['n']} | {pri} | {task} | {state} | {acc} |"
 
     def save(self):
-        with open(self.path, "w") as f:
-            f.write("\n".join(self.lines))
+        write_whole(self.path, "\n".join(self.lines))
 
     # The State cell's first words name the row's kind. Agents write the rest in their own words; only the head counts.
     # A leading "redo" (a task sent back) is a marker, not a kind of its own: "redo", "redo: in progress 18:00",
@@ -967,6 +995,8 @@ def main():
         why = foreign_root(args.root)
         if why:
             sys.exit(why)
+    if args.cmd in WRITES:
+        Queue.take_turn(args.root)
     q = Queue(args.root)
     conv = "" if args.other_project else args.session or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
     sid = conv if args.session else own_session(q, conv)
@@ -1002,6 +1032,7 @@ def main():
         # config "on_accept": a command run with the accepted numbers (e.g. 2026-10-30: clean the task's scratch
         # capture frames once the user accepts it; the user: "yes, do both")
         hook = q.cfg.get("on_accept")
+        Queue.end_turn()   # the hook may take long and may itself set a State
         if hook:
             import shlex, subprocess
             r = subprocess.run(shlex.split(hook) + [str(n) for n in args.n], cwd=q.root, capture_output=True, text=True)
