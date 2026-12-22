@@ -300,7 +300,8 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
   ("From now on it runs on the Opus 5.6 model") changes the column; with none, the worker's model.
 - **The HP heading** shows the state file: ⏩ running N, ✋ PAUSED, ■ stopped while HP rows are still open, and
   **💤 idle** when no HP row is open (the user, 2026-10-18: "while HP has nothing to do, status line … should be
-  IDLE, not STOPPED"). The status line uses the same words.
+  IDLE, not STOPPED"). The status line uses the same words. It colors each task
+  number and puts them in this order: green running, yellow waiting or paused, white queued (the user, 2026-12-22).
 - **A waiting row has one format** (the user, 2026-12-21: "use a common format, so the ccprobe can display it correctly to
   show what is waiting for what"): `waiting for <numbers>: <why, in plain words>`, e.g. `waiting for 602, 615: Stage 8's
   design accepted, Stage 7 finished`. The numbers come first, before the colon; everything else goes after it. `wts`,

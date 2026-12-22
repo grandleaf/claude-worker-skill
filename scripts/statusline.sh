@@ -11,8 +11,8 @@
 #   ctx 41% · week 24% · fable 40%   (context use; the plan's weekly limit; each model's own week, from plan_usage.py)
 #   One line: ... HP, MP and LP, then the windows as the very last item. When that is wider than the terminal,
 #   HP, MP and LP go to a second line and the windows close the first (2026-12-21)
-#   A part with something running (HP: 49; MP or LP running with a task in progress) is drawn in bright white
-#   (queue.py statusline adds the codes; the user, 2026-11-07)
+#   Each task number has the color of its state: green running, yellow waiting or paused, white queued; the name of a
+#   part with something running is bright white (queue.py statusline adds the codes; the user, 2026-11-07 and 2026-12-22)
 # The lock: a directory taken by the lead (an optional `who` file inside names it), or a file written by the worker
 # ("worker build|capture <date>"). The HP worker's state: <cwd>/.autopilot/worker/state ("running N" / "paused" / "stopped");
 # the LP group's mode: <cwd>/.autopilot/worker/lp_mode ("running" / "desk" / "paused").

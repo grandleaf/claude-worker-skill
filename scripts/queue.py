@@ -711,14 +711,27 @@ def is_redo(r):
 # or a quantity ("until 3pm", "waiting for 10 min", "for 2 builds")
 _DEP_N = (r"\d{1,4}(?![\d/-]|:\d|\.\d|\s*(?:%|[ap]\.?m\b|(?:min(?:ute)?|sec(?:ond)?|hour|hr|day|week|build|more|other)s?\b"
           r"|[hms]\b))")
-RE_DEP = re.compile(r"\b(?:after|when|once|waits? for|waiting for|waiting on|until|blocked by|behind)\s+"
-                    rf"((?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N}"
-                    rf"(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N})*)", re.I)
+_DEP_NS = (rf"(?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N}"
+           rf"(?:\s*(?:,|and|&|\+|or)\s*(?:(?:tasks?|rows?|[HML]P|#)\s*)?{_DEP_N})*")
+# "when" and "once" also start a count ("when 2 slots are free", "once 3 clips are in"), so after them the numbers are
+# tasks only when the clause ends there or goes on with what a task does ("when 601 is done", "once 601 lands")
+_DOES = (r"(?:is|are|was|were|has|have|both|all|done|accepted|reviewed|ready|gets?|goes|comes|hands|frees|starts?|reports?"
+         r"|(?:land|end|return|deliver|clear)(?:s|ed)?|(?:finish|pass)(?:es|ed)?|(?:close|complete|merge|release)[sd]?|ship(?:s|ped)?)"
+         r"\b(?!\s+(?:are|were|have)\b)")
+RE_DEP = re.compile(rf"\b(?:(?:after|waits? for|waiting for|waiting on|until|blocked by|behind)\s+(?P<ns>{_DEP_NS})"
+                    rf"|(?:when|once)\s+(?P<when>{_DEP_NS})(?=\s*(?:$|[,:)])|\s+{_DOES}))", re.I)
 
 
-# a task named with its number in brackets: "when L (601) is done", "after stage L (601)" reads as the number alone
+# a task named with its number in brackets: "when L (601) is done", "after stage L (601)" reads as the number alone. Not a
+# window or a build with its holder's number ("waiting for the window (604)"): that row waits for no task and keeps its slot
 RE_NAMED = re.compile(r"(?:(?!(?:after|when|once|for|on|until|by|behind|and|or)\b)\b[A-Za-z][\w'-]*\s+){1,3}"
                       r"\((?:(?:task|row)\s+|#)?(\d{1,4})\)", re.I)
+RE_HOLDER = re.compile(r"(?:\bwindow|^(?:(?:the|an?|its|shared|app|game)\s+)*(?:slot|build|capture|job|message|lead|user|advisor|reset|usage|limit))"
+                       r"(?:\s+(?:lock|slot))?\s*\(", re.I)
+
+
+def _named(m):
+    return m[0] if RE_HOLDER.search(m[0]) else m[1]
 
 
 def open_numbers(q):
@@ -729,9 +742,9 @@ def waits_on(r, open_ns):
     # the head ("waiting for 227", "waiting for 232 22:25") first, then the first clause after it ("hold: waits for 507");
     # split at ": " as short_status does, so a time's colon is not the head's end
     for part in re.split(r":\s", re.sub(r"\*\*|`", "", r["state"]), maxsplit=1):
-        m = RE_DEP.search(re.split(r"[.;(]", RE_NAMED.sub(r"\1", part))[0])
+        m = RE_DEP.search(re.split(r"[.;(]", RE_NAMED.sub(_named, part))[0])
         if m:
-            return [n for n in dict.fromkeys(int(x) for x in re.findall(r"\d{1,4}", m.group(1)))
+            return [n for n in dict.fromkeys(int(x) for x in re.findall(r"\d{1,4}", m["ns"] or m["when"]))
                     if n != r["n"] and n in open_ns]
     return []
 
@@ -1075,6 +1088,14 @@ def main():
         # resets to the normal color, the one the model name has (2026-11-07: restoring dim made the rest "too dark").
         def hi(t):
             return f"\033[97m{t}\033[0m"
+        # Each task number in the colour of its state (the user, 2026-12-22: "running one green, waiting ones, yellow, and
+        # queued ones white(keep)"): 92 bright green, 93 bright yellow (waiting, parked or paused), 97 bright white
+        ons = open_numbers(q)
+        def colour(r):
+            k = q.kind(r)
+            return 92 if k == "active" else 93 if k in ("paused", "parked") or is_waiting(q, r, ons) else 97
+        def num(r):
+            return f"\033[{colour(r)}m{r['n']}\033[0m"
         rows = [r for r in q.rows() if r["n"] not in q.pinned()]
         hp_paused = [str(r["n"]) for r in rows if r["pri"] == "HP" and q.kind(r) == "paused"]
         st = q.current_state()
@@ -1087,7 +1108,7 @@ def main():
             doing = " (building)" if verb == "build" else " (capturing)"
         if st.startswith("running"):
             # 2026-10-29, the user: "use HP 202/184/191. No need to show the icon, since everything shown there is already in progress"
-            hp = f"HP: {'/'.join(st.split()[1:]) if ' ' in st else 'running'}{doing}"   # the user: "show HP: 202/184/..."
+            hp = hi("HP: ") + "/".join(f"\033[92m{n}\033[0m" for n in (st.split()[1:] or ["running"])) + doing   # the user: "show HP: 202/184/..."
         elif st.startswith("paused"):
             hp = "HP ✋ PAUSED" + (f" at {'/'.join(hp_paused)}" if hp_paused else "")   # 2026-10-28, the user: put a "/" between the numbers (no space)
         elif st.startswith("stopped") and hp_has_work(q):
@@ -1098,14 +1119,15 @@ def main():
             open_ = [r for r in rows if r["pri"] == pri and q.kind(r) in ("active", "paused", "parked", "queued", "other")]
             if not open_:
                 return ""
+            open_.sort(key=colour)   # green, yellow, white (the user, 2026-12-22: "always put running ones at the front"); the sort keeps the table's order within a colour
             mode = q.group_mode(pri) if pri in ("MP", "LP") else "running"
             sign = {"running": "", "desk": "📝 desk ", "paused": "✋ PAUSED "}[mode]   # running: no sign (2026-10-29, as HP)
-            names = "/".join(str(r["n"]) + ("✋" if q.kind(r) == "paused" and mode != "paused" else "") for r in open_)
-            txt = f"{pri}: {sign}{names}"
-            return hi(txt) if mode == "running" and any(q.kind(r) == "active" for r in open_) else txt
+            names = "/".join(num(r) + ("✋" if q.kind(r) == "paused" and mode != "paused" else "") for r in open_)
+            head = f"{pri}: {sign}"
+            return (hi(head) if mode == "running" and any(q.kind(r) == "active" for r in open_) else head) + names
         # MP, LP and AG show only while they have open tasks (the user, 2026-12-21: "when the LP have nothing, no need to show it")
         rest = "  ".join(g for g in (group("MP"), group("LP"), group("AG")) if g)
-        print(f"{hi(hp) if st.startswith('running') else hp}\t{rest}")
+        print(f"{hp}\t{rest}")
     elif args.cmd == "wts":
         rows = [r for r in q.rows()]
         pinned = q.pinned()
