@@ -856,10 +856,38 @@ def row_rank(q, r, open_ns):
     return 3 if k == "queued" else 1
 
 
+def chain_depths(q, open_ns):
+    """{n: how many waits lie before a waiting row}, over every table: 1 when it waits for a row that waits for nothing,
+    else one more than the deepest row it waits for. 0 for a row that waits for no task (the window, a hold)."""
+    waits = {r["n"]: waits_on(r, open_ns) for r in q.rows() if q.kind(r) in ("parked", "queued") and not is_redo(r)}
+    depth = {}
+
+    def walk(n):
+        if n not in depth:
+            depth[n] = 0   # met again on the way down: a ring of rows that wait for each other, cut here
+            depth[n] = max((1 + walk(x) for x in waits.get(n, ())), default=0)
+        return depth[n]
+    for n in waits:
+        walk(n)
+    return depth
+
+
+def table_order(q, open_ns):
+    """The sort key of the tables, the run order and the status line: row_rank's parts, and inside the waiting part the
+    waiting chain, so a row comes after every row it waits for (the user, 2026-12-22: "reorder them to let them display
+    in order according to their waiting chain"). Equal rows keep the file's order; queue.md is not changed."""
+    depth = chain_depths(q, open_ns)
+
+    def key(r):
+        rank = row_rank(q, r, open_ns)
+        return rank, depth.get(r["n"], 0) if rank == 2 else 0
+    return key
+
+
 def table_rows(q, rows, show_all):
     open_ = [r for r in rows if q.kind(r) in ("asks", "active", "paused", "parked", "queued", "other")]  # "other": a state in words of its own; never hide it
     ons = open_numbers(q)
-    open_.sort(key=lambda r: row_rank(q, r, ons))  # stable: each part keeps the file's order
+    open_.sort(key=table_order(q, ons))  # stable: each part keeps the file's order, the waiting rows their chain's
     done = [r for r in rows if q.kind(r) == "done"]
     closed = [r for r in rows if q.kind(r) == "closed"] if show_all else []
     return [(str(r["n"]), title_of(q, r), runs_on(q, r), short_status(q, r, ons), r["acc"] if r["acc"] not in ("", "-") else "—")
@@ -1125,6 +1153,7 @@ def main():
         def colour(r):
             k = q.kind(r)
             return 92 if k == "active" else 93 if k in ("paused", "parked") or is_waiting(q, r, ons) else 97
+        in_order = table_order(q, ons)
         def num(r):
             return f"\033[{colour(r)}m{r['n']}\033[0m"
         rows = [r for r in q.rows() if r["n"] not in q.pinned()]
@@ -1150,7 +1179,8 @@ def main():
             open_ = [r for r in rows if r["pri"] == pri and q.kind(r) in ("active", "paused", "parked", "queued", "other")]
             if not open_:
                 return ""
-            open_.sort(key=colour)   # green, yellow, white (the user, 2026-12-22: "always put running ones at the front"); the sort keeps the table's order within a colour
+            open_.sort(key=in_order)
+            open_.sort(key=colour)   # green, yellow, white (the user, 2026-12-22: "always put running ones at the front"); the sort keeps the table's order (the waiting chain too) within a colour
             mode = q.group_mode(pri) if pri in ("MP", "LP") else "running"
             sign = {"running": "", "desk": "📝 desk ", "paused": "✋ PAUSED "}[mode]   # running: no sign (2026-10-29, as HP)
             names = "/".join(num(r) + ("✋" if q.kind(r) == "paused" and mode != "paused" else "") for r in open_)
@@ -1209,7 +1239,7 @@ def print_order(q):
     ons = open_numbers(q)
     print("run order (a waiting row holds no slot: the next to start is the first queued row):")
     for pri in PRIS:
-        for r in sorted(q.rows(), key=lambda r: row_rank(q, r, ons)):
+        for r in sorted(q.rows(), key=table_order(q, ons)):
             k = "redo" if is_redo(r) else q.kind(r)
             if r["pri"] == pri and r["n"] not in pinned and k in ("redo", "active", "paused", "parked", "queued"):
                 w = waits_on(r, ons) if k in ("parked", "queued") else []

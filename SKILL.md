@@ -99,7 +99,8 @@ hold (`hold: …`, `on hold`, `parked`) or waiting for another task still in the
 `waiting for 227, 228`, `queued: after 542 is done`) is skipped, and the next row that waits on nothing starts.
 `Q order` marks them `waiting → N`; `wts` lists them as one block, after the running rows and before the queued ones,
 never mixed in with them (a `queued: after N` row shows there as ✋ `waiting for N`, the user, 2026-12-14: "don't
-interleave them"). A
+interleave them"). Inside that block the rows follow their waiting chain: a row comes after every row it waits for (the
+user, 2026-12-22); only the display is sorted, `queue.md` keeps its order. A
 running task that comes to wait on another task frees its slot too: stop its agent at a clean point, write
 `waiting for N: <where it is>` and start the next row. When what it waits for is done (or accepted, if it says so),
 set its State back to `queued: …`; it takes the next free slot, before the queued rows below it. Otherwise never skip
