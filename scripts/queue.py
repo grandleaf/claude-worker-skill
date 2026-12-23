@@ -538,7 +538,15 @@ class Queue:
 
     def current_state(self):
         """What the HP workers are doing now: the live sessions' union, else the shared file (older writers)."""
-        return self.union_state(getattr(self, "sid", "")) or self.read_state()
+        return self.rows_state(self.union_state(getattr(self, "sid", "")) or self.read_state())
+
+    def rows_state(self, st):
+        """The HP state as the rows have it: a "stopped" nobody updated gives way to the rows in progress (the user,
+        2026-12-23: the HP table read "stopped" while six of its tasks ran)."""
+        if st and not st.startswith("stopped"):
+            return st
+        on = [str(r["n"]) for r in self.rows() if r["pri"] == "HP" and r["n"] not in self.pinned() and self.kind(r) == "active"]
+        return "running " + " ".join(on) if on else st
 
     def others_running(self, me):
         """HP tasks other live sessions run in this project."""

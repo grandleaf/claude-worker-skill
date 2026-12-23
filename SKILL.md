@@ -299,7 +299,8 @@ as `Q wts`, its tables boxed with ┌┬┐ lines). Never fold rows into prose; 
   (the State says "fix owed") and "· waits for the window" (it says so). "HOLD" reads as "on hold".
 - **Runs on** is the last "on the <Model> model" in the row's text, so an addendum that moves a task to another model
   ("From now on it runs on the Opus 5.6 model") changes the column; with none, the worker's model.
-- **The HP heading** shows the state file: ⏩ running N, ✋ PAUSED, ■ stopped while HP rows are still open, and
+- **The HP heading** shows the state file: ⏩ running N, ✋ PAUSED, ■ stopped while HP rows are still open but none is
+  in progress (rows in progress always read ⏩ running, also when the file still says stopped), and
   **💤 idle** when no HP row is open (the user, 2026-10-18: "while HP has nothing to do, status line … should be
   IDLE, not STOPPED"). The status line uses the same words. It colors each task
   number and puts them in this order: green running, yellow waiting or paused, white queued (the user, 2026-12-22).
